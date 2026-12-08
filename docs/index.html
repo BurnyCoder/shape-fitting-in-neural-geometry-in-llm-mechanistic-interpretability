@@ -39,6 +39,10 @@ pre { white-space:pre-wrap; font-size:11px; background:var(--panel); padding:8px
   <p>Top-3 PCA point clouds of real activations, controls and synthetic test shapes, with the shape fitted by a network trained only on synthetic shapes.
   Points are coloured by concept value. Red marks the fitted shape. Results that miss expectations are shown too.
   <a href="https://github.com/BurnyCoder/shape-fitting-in-neural-geometry-in-llm-mechanistic-interpretability">Code, paper and reports</a>.</p>
+  <p>Overview, generated from the results: <a href="figures/fig_summary_x.png">the paper in one image</a> ·
+  <a href="figures/fig_poster.png">poster</a> · <a href="figures/fig_architecture.png">architecture</a> ·
+  <a href="figures/anim_real.gif">rotating real clouds</a> · <a href="figures/anim_synth.gif">rotating synthetic gallery</a> ·
+  <a href="figures/fig_gallery_ablation.png">method vs. no-refinement ablation</a>.</p>
 </header>
 <main>
   <nav id="nav"></nav>
@@ -61,6 +65,14 @@ async function load(id, btn) {
           ? {colorscale: TWILIGHT, cmin: Math.min(...col), cmax: Math.max(...col) + 1} : {colorscale: 'Viridis'})}}];
   traces.push({type:'scatter3d', mode:'markers', name:'fitted ' + d.family, x:shp.map(p=>p[0]), y:shp.map(p=>p[1]), z:shp.map(p=>p[2]),
       hoverinfo:'skip', marker:{size: shp.length <= 12 ? 7 : 1.5, color:'#e34948', opacity: shp.length <= 12 ? 1 : .45, symbol: shp.length <= 12 ? 'x' : 'circle'}});
+  // synthetic examples also carry the ground truth, the classical B1 fit and the no-refinement ablation A3 (gallery.json);
+  // B1 and A3 start hidden (click their legend entries to show them)
+  for (const [key, name, color, vis] of [['gt_shape', 'ground truth', '#1baf7a', true], ['b1_shape', 'B1 (classical): ' + d.b1_family, '#eb6834', 'legendonly'],
+                                         ['a3_shape', 'A3 (no refinement): ' + d.a3_family, '#6250d6', 'legendonly']]) {
+    const s = d[key]; if (!s) continue;
+    traces.push({type:'scatter3d', mode:'markers', name, visible: vis, x:s.map(p=>p[0]), y:s.map(p=>p[1]), z:s.map(p=>p[2]), hoverinfo:'skip',
+        marker:{size: s.length <= 12 ? 7 : 1.5, color, opacity: s.length <= 12 ? 1 : .45, symbol: s.length <= 12 ? 'x' : 'circle'}});
+  }
   Plotly.react('plot', traces, {paper_bgcolor:css('--surface'), font:{color:css('--ink')}, margin:{l:0,r:0,t:10,b:0}, showlegend:true,
       legend:{x:0, y:1}, scene:{xaxis:{title:'PC1'}, yaxis:{title:'PC2'}, zaxis:{title:'PC3'}, aspectmode:'data'}}, {responsive:true});
   const probs = Object.entries(d.probs).sort((a,b)=>b[1]-a[1]).slice(0,5);
@@ -70,6 +82,7 @@ async function load(id, btn) {
     <div>top-3 variance</div><div>${(100*d.top3).toFixed(0)}%</div>
     <div>expected</div><div>${d.expected_coarse || '-'} / ${(d.expected_fine||['-']).join(', ')}</div>
     <div>fit (full cloud)</div><div><b>${d.family}</b></div>
+    ${d.b1_family ? `<div>B1 / A3 fit</div><div>${d.b1_family} / ${d.a3_family || '-'} (legend toggles)</div>` : ''}
     ${d.majority ? `<div>subsample majority</div><div>${d.majority} ${met}</div>` : `<div>vs. expectation</div><div>${met || '-'}</div>`}
     <div>flags</div><div>${d.flags || '-'}</div></div>
     <h3 style="margin-top:12px">Class probabilities</h3>${probs.map(([k,v]) => `<div class="bar"><span style="width:80px">${k}</span><span class="b" style="width:${Math.max(1,160*v)}px"></span>${v.toFixed(2)}</div>`).join('')}
