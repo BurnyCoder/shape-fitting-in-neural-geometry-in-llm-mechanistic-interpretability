@@ -40,20 +40,7 @@ We trained a small neural network to make that call automatically. Shown a 3D cl
 - It also tends to see spirals in smooth random curves. The extra check we planned rejected the one such curve it was run on (the others got only the quick full-cloud fit), but it still accepts spirals for clouds that researchers describe as circles, so a "spiral" verdict needs more than that check.
 
 ## Glossary
-- **Activation / residual stream:** the vector of numbers a model computes for a token at a given layer.
-- **PCA (principal component analysis):** rotates the data so that the first few axes ("top-3 PCs") capture the most variance. We look at the data in the top-3 PCs.
-- **Shape family:** a kind of shape (circle, helix, ...). **Parameters:** the numbers that pin down one particular shape of that kind (center, radius, axis, ...). **Canonical / unique parameters:** one agreed-upon way to write those numbers when several descriptions give the same shape.
-- **Chamfer distance:** a distance between two shapes. Each point of one shape is matched to its nearest point on the other; the mean distance in each direction is computed, and the two means are added. 0 means identical. Here it is measured in units of the cloud's RMS radius.
-- **Residual:** the average distance from the observed points to the fitted shape.
-- **Refinement:** after the network guesses, a few hundred gradient steps adjust the shape to fit the points better.
-- **Set Transformer:** a neural network that reads an unordered set of points ([Lee et al. 2019](https://arxiv.org/abs/1810.00825)).
-- **Geometric AIC (G-AIC):** a classical rule for choosing between shape families. It adds to the squared residual a penalty 2(dN + p)ε², where d is the shape's dimension, N the number of points, p the number of shape parameters and ε the noise level ([Kanatani 2004](https://iim.cs.tut.ac.jp/member/kanatani/papers/pamodel2.pdf)). When ε is estimated from the best surface fit, as here, a volumetric "blob" can never win.
-- **Ringing / horseshoe artifact:** when the similarity between points decays smoothly along a sequence (for example a random walk, or data whose covariance decays with distance), PCA produces arch-shaped (horseshoe) curves and wavy Lissajous curves, which can look like spirals in 3D, even when nothing interesting is going on ([Novembre & Stephens 2008](https://doi.org/10.1038/ng.139); [Antognini & Sohl-Dickstein 2018](https://arxiv.org/abs/1806.08805); [Shinn 2023](https://doi.org/10.1073/pnas.2311420120)). A true helix has to beat this explanation.
-- **Fine / coarse accuracy:** fine is the exact family. Coarse is only the dimension of the shape: point set (0D), curve (1D), surface (2D) or blob (3D).
-- **Subsample majority:** the label given most often when the fitter is re-run on 200 random 80% subsets of a real cloud. H3 uses the most frequent coarse label (point set, curve, surface or blob) across those subsets.
-- **Bootstrap CI:** an error bar computed by resampling (2000 resamples). Test clouds are generated in chunks of 25 that share the number of points and the high-dimensional embedding, so whole chunks are resampled (a *cluster bootstrap*). Resampling single clouds would make the error bars too narrow.
-- **B1-fixed:** a post-hoc repair of the classical baseline B1. B1's selection rule could never pick blob; B1-fixed calls a cloud a blob when even the best-fitting surface leaves a large residual (threshold set on validation clouds). It also counts clusters per cloud and measures residuals exactly.
-- **Preregistration:** writing down hypotheses and pass/fail criteria before seeing results.
+Every term used here (Chamfer distance, geometric AIC, PCA ringing, cluster bootstrap, B1-fixed, ...) is defined, in plain words and precisely, in the [README glossary](../README.md#glossary).
 
 ## Models trained
 
