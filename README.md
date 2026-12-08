@@ -78,7 +78,7 @@ The hypotheses, metrics and falsification criteria were preregistered before any
   - Controls: Gaussian processes, random walks, matched-covariance Gaussians, randomly initialised networks, a memorised grokking checkpoint and a dense toy model.
 - **Preregistered statistics.** Cluster-bootstrap CIs, Holm correction, Wilcoxon signed-rank tests, exact binomial CIs and label-permutation tests.
 - **Generated reporting.** `run.py report` regenerates, from `results/`, every table, figure, number, LaTeX macro, overview image and animation in this README, `reports/` and the paper.
-- **Interactive explorer** on GitHub Pages: rotate any cloud with its fit, and read its probabilities and parameters.
+- **Interactive explorer** on GitHub Pages: rotate any cloud with its fit, and read its probabilities and parameters. Synthetic examples also show the ground truth and, on demand, the classical B1 fit and the no-refinement ablation A3; the header links the overview images and animations.
 - **Resumable training.** The full training state is checkpointed every 2,000 steps; resume with `train.resume`.
 - **Hugging Face publishing** of the checkpoint, model card, results and logs to one collection.
 
@@ -602,7 +602,6 @@ The full plan and its status are in [reports/plan.md](reports/plan.md); every pl
   - abstention outside the training distribution.
 - Measure per-family parameter errors on the test set (for example the number of helix turns), not only the axis and the scale; the synthetic helix example shows a correct family with a wrong number of turns.
 - Store each system's predicted parameters per test cloud, and evaluate Chamfer on a finer grid or with the analytic distance (the 24 × 24 surface grid has a floor; [audit of 2026-11-22](reports/reviews/audit-2026-11-22.md)).
-- Add the overview images and animations to the paper and the explorer.
 
 ## License
 MIT ([LICENSE](LICENSE)). `model/set_transformer.py` adapts MIT-licensed code by Juho Lee, whose notice is reproduced in LICENSE.

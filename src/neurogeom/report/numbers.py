@@ -187,6 +187,34 @@ def _chamfer_np(a, b) -> float:
     return float(chamfer(p, torch.ones(p.shape[:2]), q, torch.ones(q.shape[:2]))[0])
 
 
+def gallery_comparison(rec: dict) -> tuple[list[dict], float]:
+    """Each system's fit of one gallery cloud against its ground truth: Chamfer distance to the true shape and, for
+    helix fits, the number of turns; plus the true curve's turns (meaningful when the true family is helix)."""
+    rows = [("method", "method", rec["family"], rec["shape"], rec["params"])]
+    if "a3_shape" in rec:
+        rows.append(("A3", f"no-refinement ablation A3 ({rec['a3_family']})", rec["a3_family"], rec["a3_shape"], rec["a3_params"]))
+    rows.append(("B1", f"B1 ({rec['b1_family']})", rec["b1_family"], rec["b1_shape"], None))
+    systems = [{"short": short, "label": label, "family": fam, "cd": _chamfer_np(shape, rec["gt_shape"]),
+                "turns": p["turns"] if fam == "helix" and p else None} for short, label, fam, shape, p in rows]
+    return systems, helix_turns(rec["gt_shape"])
+
+
+def gallery_macros(gallery_path: Path) -> str:
+    """Paper macros for the synthetic helix example (\\galHelixTurnsMethod, ...), from the same comparison as the
+    README's example block, so the paper never types these numbers by hand."""
+    rec = next((x for x in json.load(open(gallery_path)) if x["expected_fine"] == ["helix"]), None)
+    if rec is None or "a3_shape" not in rec:
+        return ""
+    systems, gt_turns = gallery_comparison(rec)
+    name = {"method": "Method", "A3": "Athree", "B1": "Bone"}
+    vals = {"galHelixPMethod": f"{rec['params']['probability']:.2f}", "galHelixFamBone": rec["b1_family"], "galHelixTurnsTrue": f"{gt_turns:.1f}"}
+    for s in systems:
+        vals[f"galHelixCD{name[s['short']]}"] = f"{s['cd']:.3f}"
+        if s["turns"] is not None:
+            vals[f"galHelixTurns{name[s['short']]}"] = f"{s['turns']:.1f}"
+    return "".join(f"\\newcommand{{\\{k}}}{{{v}}}\n" for k, v in vals.items())
+
+
 def example_io(res: Path, cfg: dict) -> str:
     """Concrete input -> output pairs read from results: one synthetic cloud with a known family (gallery.json),
     compared with its ground-truth shape, and one real activation cloud (real_results.json), each with the fitter's
@@ -202,16 +230,12 @@ def example_io(res: Path, cfg: dict) -> str:
                 f"(true family: helix; the classical baseline B1 says {b1}). Canonical parameters in PCA coordinates (RMS radius 1):",
                 "", "```json", _rounded(rec["params"]), "```", ""]
         if "gt_shape" in rec:   # gallery.json written since 2026-12-08 stores the ground truth, the B1 fit and the A3 fit
-            # (short name, label, family, dense shape, canonical parameters or None)
-            systems = [("method", "method", rec["family"], rec["shape"], rec["params"])]
-            if "a3_shape" in rec:
-                systems.append(("A3", f"no-refinement ablation A3 ({rec['a3_family']})", rec["a3_family"], rec["a3_shape"], rec["a3_params"]))
-            systems.append(("B1", f"B1 ({b1})", b1, rec["b1_shape"], None))
+            systems, gt_turns = gallery_comparison(rec)
             cmp = ("Against the ground truth (Chamfer distance to the true shape, from the stored dense samples): "
-                   + ", ".join(f"{label} {_chamfer_np(shape, rec['gt_shape']):.3f}" for _, label, _, shape, _ in systems) + ".")
-            helices = [f"{short} {p['turns']:.1f}" for short, _, fam, _, p in systems if fam == "helix" and p]
+                   + ", ".join(f"{s['label']} {s['cd']:.3f}" for s in systems) + ".")
+            helices = [f"{s['short']} {s['turns']:.1f}" for s in systems if s["turns"] is not None]
             if helices:
-                cmp += (" Helix turns: " + ", ".join(helices) + f", true curve {helix_turns(rec['gt_shape']):.1f} "
+                cmp += (" Helix turns: " + ", ".join(helices) + f", true curve {gt_turns:.1f} "
                         "(counted from its stored samples by `helix_turns` in `report/numbers.py`).")
             out += [cmp, ""]
     if rr.exists():
@@ -621,7 +645,9 @@ def build_all(cfg: dict, ablation_runs: dict | None = None) -> dict:
             (GEN_TEX / f"{name}_compact.tex").write_text(md_to_tex(select_cols(t, PAPER_COMPACT[name])) + "\n", encoding="utf-8")
         for doc in [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "reports").glob("*.md"))]:
             replace_block(doc, name, t)
-    (GEN_TEX / "numbers.tex").write_text(tex_macros(analysis) + (real_macros(results) if rr.exists() else ""), encoding="utf-8")
+    gal = res / "gallery.json"
+    (GEN_TEX / "numbers.tex").write_text(tex_macros(analysis) + (real_macros(results) if rr.exists() else "")
+                                         + (gallery_macros(gal) if gal.exists() else ""), encoding="utf-8")
     # figures
     figures.fig_systems(analysis)
     nb = [f"{lo}-{hi}" for lo, hi in cfg["eval"]["n_bins"]]

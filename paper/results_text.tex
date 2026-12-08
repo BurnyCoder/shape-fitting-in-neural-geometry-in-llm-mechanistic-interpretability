@@ -37,6 +37,15 @@ Table~\ref{tab:results} compares all systems. On the full test set ($n=\nMethod$
 \label{fig:gallery}
 \end{figure}
 
+\paragraph{A correct family is not a correct parameter set (post hoc, one example).} In the gallery (Fig.~\ref{fig:gallery}), the method labels the helix cloud helix ($p=\galHelixPMethod{}$), but the fitted helix has \galHelixTurnsMethod{} turns where the true curve has \galHelixTurnsTrue{} (counted from its stored dense samples: the axis is the least-variance direction of the curve's tangents, and the turns are the unwrapped angle about it divided by $2\pi$). Its Chamfer distance to the true shape, \galHelixCDMethod{}, is larger than that of B1's wrong family (\galHelixFamBone{}, \galHelixCDBone{}). The network's output before refinement (A3, Fig.~\ref{fig:ablationgallery}) already has \galHelixTurnsAthree{} turns (Chamfer \galHelixCDAthree{}), so the extra turns come from the network, not from refinement. This is a single cloud and an existence result only: on the test set, parameters are compared with the ground truth only through the axis direction and the scale (Table~\ref{tab:results}); turn counts and other parameter errors are not measured (Sec.~\ref{sec:limitations}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{fig_gallery_ablation.png}
+\caption{The clouds of Fig.~\ref{fig:gallery} with the method's fit (blue) and the fit of the no-refinement ablation A3 (purple), the network's output before test-time refinement; ground truth in green. Same family by construction (Sec.~\ref{sec:method}); refinement moves the shape.}
+\label{fig:ablationgallery}
+\end{figure}
+
 \subsection{Real activations}
 Table~\ref{tab:real} lists every real dataset and control, and Fig.~\ref{fig:real} shows the clouds with the fitted shapes. As preregistered, H3 uses the majority coarse label over random 80\% subsamples. It agrees with the literature on \hthreeAgree{}/\hthreeN{} preregistered datasets; the label-permutation null gives $p=\hthreeP{}$, so \textbf{H3 is not supported} (it is not falsified either, since agreement is not below 50\%). Post hoc, the full-cloud label would agree on \hthreeAgreeFull{}/\hthreeN{}. Two post-hoc reference points put this in context. Always answering the most frequent expected class (curve) agrees on \hthreeConst{}/\hthreeN{}, so the method does not beat a constant predictor either. At the level of the exact family, the method agrees with the literature on \hthreeFine{}/\hthreeN{} datasets by subsample majority (\hthreeFineFull{}/\hthreeN{} by full-cloud label). The twelve datasets count the toy model R3 twice, with 6 and with 8 features; this split was fixed in the code before extraction and is logged as a deviation.
 

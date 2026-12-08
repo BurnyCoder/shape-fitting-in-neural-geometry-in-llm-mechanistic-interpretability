@@ -161,6 +161,10 @@ def test_example_io_compares_the_synthetic_fit_with_the_ground_truth(tmp_path):
     out = example_io(tmp_path, load_config("main.yaml"))
     assert "method 0.000" in out and "A3 (helix) 0.000" in out and "B1 (cone) 0." in out   # Chamfer to the ground truth
     assert "method 3.0, A3 5.0, true curve 3.0" in out                                     # helix turns
+    from neurogeom.report.numbers import gallery_macros
+    tex = gallery_macros(tmp_path / "gallery.json")                                         # the paper gets the same numbers
+    assert r"\newcommand{\galHelixTurnsAthree}{5.0}" in tex and r"\newcommand{\galHelixCDMethod}{0.000}" in tex
+    assert r"\newcommand{\galHelixFamBone}{cone}" in tex and r"\newcommand{\galHelixTurnsTrue}{3.0}" in tex
 
 
 def test_ablation_gallery_is_skipped_without_a3_fits_and_drawn_with_them(tmp_path, monkeypatch):
