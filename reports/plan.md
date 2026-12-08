@@ -10,7 +10,7 @@ This file tracks the project plan and its status. Results live in [summary.md](s
 | 2 | First model `main_s0`, with the controls and baselines that need no training; paper, reports, site, Hugging Face | done (2026-10-31); fact-checks 2026-11-01 and 2026-11-04 |
 | 2a | Independent soundness audit of stage 2 and its fixes (below) | done (2026-11-15; PR #10) |
 | 2b | Second independent audit (no model runs): recomputation, design checks, fact-check (below) | done (2026-11-22) |
-| 2c | README brought in line with the README format of the research spec: overview images, rotating GIFs, input/output examples, run matrix, glossary (below) | done (2026-12-08) |
+| 2c | README brought in line with the README format of the research spec: overview images, rotating GIFs, input/output examples, run matrix, glossary; the new figures in the paper and the explorer (below) | done (2026-12-08) except the seeded real-data re-run |
 | 3 | Trained ablations A0, A1, A2, A4, A6 (`bash scripts/sweep.sh ablations`), including H5a | postponed by the author |
 | 4 | Seeds 1–2 and hyperparameter sensitivity (`bash scripts/sweep.sh sensitivity`); hierarchical bootstrap over seeds | postponed by the author |
 | 5 | OOD synthetic set (4D flat torus, two-frequency Fourier circles, multi-period number helix) | postponed |
@@ -71,7 +71,10 @@ This file tracks the project plan and its status. Results live in [summary.md](s
 - [x] `--set` values in scientific notation (`1e-4`) are now parsed as floats; before, the sweep's learning-rate runs would have passed a string to AdamW.
 - [x] README restructured; the summary's glossary moved into the README glossary.
 - [x] Fact-check: [reviews/readme-format-2026-12-08.md](reviews/readme-format-2026-12-08.md).
-- [ ] Add the overview images and animations to the paper and the explorer.
+- [x] Paper: architecture figure (Method), method-vs-A3 gallery and the gallery-helix paragraph (Results, numbers as macros), a limitation on unmeasured parameter errors, the related-work phrasing corrected. The GIFs cannot go into a PDF; the README and the explorer show them.
+- [x] Explorer: ground truth, B1 and A3 layers for the synthetic examples; header links to the overview images and animations.
+- [x] The gallery's and the real-data held-out B1 fits use seeded generators ([deviations](deviations.md)).
+- [ ] Seeded re-run of `eval-real` (started 2026-12-08), then regenerate the report, the paper and the site, and publish the paper to Hugging Face.
 
 ## Open to-do after stages 2a and 2b
 - Re-run the real-data B1 column with B1-fixed (currently the preregistered B1).
