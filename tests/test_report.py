@@ -88,3 +88,110 @@ def test_h4_reports_preregistered_per_dataset_blob_rates_post_hoc():
     assert abs(h4["C2_blob_rate_mean"] - 1.7 / 3) < 1e-12                  # implemented criterion: mean over all R datasets
     assert h4["C2_blob_rate_mean_prereg_posthoc"] == 0.75
     assert (h4["C2_prereg_at_least_80_posthoc"], h4["C2_prereg_n_posthoc"]) == (1, 2)
+
+
+def test_set_overrides_read_scientific_notation_as_float():
+    # PyYAML (YAML 1.1) reads "1e-4" as a string; scripts/sweep.sh passes train.lr=1e-4, which would crash AdamW
+    from neurogeom.config import parse_overrides
+    o = parse_overrides(["train.lr=1e-4", "infer.top_k=5", "eval.baselines=false", "eval.checkpoint=checkpoints/main_s0/final.pt"])
+    assert o == {"train": {"lr": 1e-4}, "infer": {"top_k": 5}, "eval": {"baselines": False, "checkpoint": "checkpoints/main_s0/final.pt"}}
+
+
+def test_planned_runs_match_sweep_script_and_config_run_names():
+    from neurogeom.config import load_config
+    from neurogeom.report.numbers import planned_runs
+    runs = planned_runs()
+    names = [r["run"] for r in runs]
+    assert len(names) == len(set(names)) == 1 + 5 + 2 + 2 + 6          # main_s0, ablations, seeds, learning rates, inference settings
+    for r in runs:
+        if not r["sets"] and r["seed"] == 0:                            # runs named by their config's run_name
+            assert load_config(r["config"])["run_name"] == r["run"]
+    assert all(r["inference_only"] == r["run"].endswith("_main_s0") for r in runs)
+
+
+def test_run_matrix_marks_only_runs_with_results_as_done(tmp_path):
+    from neurogeom.report.numbers import run_matrix
+    (tmp_path / "main_s0" / "train").mkdir(parents=True)
+    (tmp_path / "main_s0" / "train" / "summary.json").write_text("{}")
+    rows = run_matrix(tmp_path).splitlines()[2:]
+    status = {r.split("|")[1].strip().strip("`"): r.rstrip(" |").rsplit("|", 1)[1].strip() for r in rows}
+    assert status["main_s0"] == "done" and status["A1_paramloss_s0"] == "postponed"
+    assert "`train.lr=1e-4`" in run_matrix(tmp_path)                     # overrides are shown as the script spells them
+
+
+def test_example_io_reads_family_probability_and_parameters(tmp_path):
+    import json
+    from neurogeom.config import load_config
+    from neurogeom.report.numbers import EXAMPLE_REAL, example_io
+    params = {"family": "helix", "radius": 0.70001, "axes": [[1.0, 0, 0]], "axis": [1.0, 0.0, 0.0], "probability": 0.98765,
+              "objective_normalised": 0.1}
+    json.dump([{"expected_fine": ["helix"], "N": 99, "family": "helix", "params": params, "b1_family": "cone"}],
+              open(tmp_path / "gallery.json", "w"))
+    (tmp_path / "real").mkdir()
+    json.dump([{"id": EXAMPLE_REAL, "N": 144, "D": 4096, "top3_explained": 0.55, "family": "helix", "probs": {"helix": 0.7},
+                "params": params, "helix_claim_supported": True, "stability": {"fine_majority": "helix", "fine_freq": {"helix": 0.87}, "reps": 200},
+                "meta": {"model": "m", "layer": 5, "template": "One month from January is", "expected_fine": ["arc"], "expected_coarse": "1d"}}],
+              open(tmp_path / "real" / "real_results.json", "w"))
+    out = example_io(tmp_path, load_config("main.yaml"))
+    assert "99 points" in out and "B1 says cone" in out and "probability 0.99" in out
+    assert '"radius": 0.7' in out and '"axes"' not in out and "objective" not in out   # rounded; redundant frame and internals dropped
+    assert "One month from January is" in out and "Literature: **arc**" in out and "helix rule: accepted" in out
+
+
+def test_helix_turns_are_measured_from_samples_alone():
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    from neurogeom.report.numbers import helix_turns
+    s = np.linspace(0, 2 * np.pi * 2.9, 256)                                   # 2.9 turns, evenly sampled
+    curve = np.stack([0.7 * np.cos(s), 0.7 * np.sin(s), 0.15 * s], 1) @ Rotation.from_euler("xyz", [0.4, -1.1, 0.7]).as_matrix().T
+    assert abs(helix_turns(curve + [0.3, -0.2, 0.1]) - 2.9) < 0.05             # any axis direction and offset
+
+
+def test_example_io_compares_the_synthetic_fit_with_the_ground_truth(tmp_path):
+    import json
+    import numpy as np
+    from neurogeom.config import load_config
+    from neurogeom.report.numbers import example_io
+    s = np.linspace(0, 2 * np.pi * 3, 200)
+    gt = np.stack([np.cos(s), np.sin(s), 0.1 * s], 1)
+    params = {"family": "helix", "turns": 3.0, "probability": 0.9}
+    json.dump([{"expected_fine": ["helix"], "N": 50, "family": "helix", "params": params, "b1_family": "cone",
+                "gt_shape": gt.tolist(), "shape": gt.tolist(), "b1_shape": (gt + [0.5, 0, 0]).tolist(),
+                "a3_family": "helix", "a3_params": {**params, "turns": 5.0}, "a3_shape": gt.tolist()}], open(tmp_path / "gallery.json", "w"))
+    out = example_io(tmp_path, load_config("main.yaml"))
+    assert "method 0.000" in out and "A3 (helix) 0.000" in out and "B1 (cone) 0." in out   # Chamfer to the ground truth
+    assert "method 3.0, A3 5.0, true curve 3.0" in out                                     # helix turns
+
+
+def test_ablation_gallery_is_skipped_without_a3_fits_and_drawn_with_them(tmp_path, monkeypatch):
+    import json
+    from neurogeom.report import animation
+    monkeypatch.setattr(animation, "fig_dir", lambda: tmp_path)
+    rec = {"expected_fine": ["line"], "family": "line", "points": [[0, 0, 0], [1, 1, 1]], "gt_shape": [[0, 0, 0], [1, 1, 1]],
+           "shape": [[0, 0, 0], [1, 1, 1]]}
+    json.dump([rec], open(tmp_path / "g.json", "w"))
+    assert animation.fig_gallery_ablation(tmp_path / "g.json") is None            # old gallery.json: no A3 layer
+    json.dump([{**rec, "a3_family": "arc", "a3_shape": [[0, 0, 0], [1, 0, 1]]}], open(tmp_path / "g.json", "w"))
+    assert animation.fig_gallery_ablation(tmp_path / "g.json").exists()
+
+
+def test_rotating_gif_has_one_frame_per_step(tmp_path):
+    from PIL import Image
+    from neurogeom.report.animation import rotating_grid_gif
+    draw = lambda ax: ax.scatter([0, 1], [0, 1], [0, 1])
+    p = rotating_grid_gif([draw, draw], tmp_path / "a.gif", cols=2, caption="test", frames=3, dpi=30, size=1.5)
+    assert Image.open(p).n_frames == 3
+
+
+def test_overview_figures_render_from_stored_results(tmp_path, monkeypatch):
+    import json
+    import pytest
+    from neurogeom.config import REPO_ROOT, load_config
+    from neurogeom.report import overview
+    res = REPO_ROOT / "results" / "main_s0"
+    if not (res / "analysis.json").exists():
+        pytest.skip("needs results/main_s0")
+    monkeypatch.setattr(overview, "fig_dir", lambda: tmp_path)              # do not overwrite docs/figures from a test
+    out = overview.build_overview(load_config("main.yaml"), json.load(open(res / "analysis.json")),
+                                  json.load(open(res / "real" / "real_results.json")), res / "real" / "viz")
+    assert [p.name for p in out] == ["fig_architecture.png", "fig_summary_x.png", "fig_poster.png"] and all(p.exists() for p in out)

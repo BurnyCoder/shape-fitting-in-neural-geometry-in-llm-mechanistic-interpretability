@@ -3,8 +3,10 @@
 Global context: each phase is one clearly named step of the research pipeline, implemented in a
 module of src/neurogeom; this file only wires them together, sets up timestamped logging per phase,
 and enforces the preregistration guard (no training before reports/preregistration.md is committed).
-`all` runs the phases in order: check-env -> catalog -> train -> eval-synth -> extract-real ->
-eval-real -> report -> gallery -> site (publish = HF upload, run explicitly).
+`all` runs the phases in order: check-env -> catalog -> train -> eval-synth -> gallery ->
+extract-real -> eval-real -> report -> site (publish = HF upload, run explicitly; the post-hoc
+tune-b1-fixed / eval-b1-fixed phases are included). gallery runs before report because the
+report's poster and synthetic animation read its outputs.
 See README.md ("What happens when you run it").
 """
 
@@ -17,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from neurogeom.config import REPO_ROOT, load_config  # noqa: E402
+from neurogeom.config import REPO_ROOT, load_config, parse_overrides  # noqa: E402
 from neurogeom.logging_utils import get_logger, setup_logging  # noqa: E402
 
 log = get_logger("run")
@@ -129,10 +131,10 @@ PHASES = {
     "eval-synth": phase_eval_synth,
     "tune-b1-fixed": phase_tune_b1_fixed,
     "eval-b1-fixed": phase_eval_b1_fixed,
+    "gallery": phase_gallery,          # before report: the poster and the synthetic animation read gallery.json
     "extract-real": phase_extract_real,
     "eval-real": phase_eval_real,
     "report": phase_report,
-    "gallery": phase_gallery,
     "site": phase_site,
     "publish": phase_publish,
 }
@@ -147,15 +149,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="override a config value, e.g. --set eval.baselines=false (YAML-parsed value)")
     args = ap.parse_args(argv)
-    overrides = {}
-    import yaml
-    for kv in args.set:
-        key, val = kv.split("=", 1)
-        node = overrides
-        *parents, leaf = key.split(".")
-        for k in parents:
-            node = node.setdefault(k, {})
-        node[leaf] = yaml.safe_load(val)
+    overrides = parse_overrides(args.set)
     if args.seed is not None:
         overrides["seed"] = args.seed
     if args.run_name:

@@ -3,7 +3,8 @@
 Global context (user requirement): "every number comes from a script that reads results files; one
 command regenerates all tables and figures". This module
   1. runs the preregistered analysis (eval/analysis.py) -> results/<run>/analysis.json,
-  2. renders figures (report/figures.py) -> docs/figures/*.png,
+  2. renders figures (report/figures.py), the README overview images (report/overview.py: architecture,
+     X/Twitter summary, NeurIPS poster) and rotating 3D animations (report/animation.py) -> docs/figures/,
   3. writes markdown tables -> reports/generated/*.md and replaces the blocks between
      <!-- BEGIN:<name> --> and <!-- END:<name> --> markers in README.md and reports/*.md,
   4. writes LaTeX macros -> paper/generated/numbers.tex and tables -> paper/generated/*.tex.
@@ -16,11 +17,13 @@ import re
 import textwrap
 from pathlib import Path
 
+import numpy as np
+
 from neurogeom.config import REPO_ROOT
 from neurogeom.eval.analysis import run_analysis
 from neurogeom.logging_utils import get_logger
 from neurogeom.realdata.common import is_prereg
-from neurogeom.report import figures
+from neurogeom.report import animation, figures, overview
 from neurogeom.shapes.registry import NAMES
 
 log = get_logger(__name__)
@@ -103,6 +106,127 @@ RUN_DESC = {"main": ("Set Transformer", "CE + Chamfer + residual + aux", "full s
             "A2": ("Set Transformer", "CE + Chamfer + aux (no residual)", "full synthetic mix (short budget)"),
             "A4": ("DeepSets", "CE + Chamfer + residual + aux", "full synthetic mix (short budget)"),
             "A6": ("Set Transformer", "CE + Chamfer + residual + aux", "no R^D embedding (short budget)")}
+
+
+RUN_PURPOSE = {"main": "the method as preregistered (H1-H4, H5b)", "A0": "matched reference for A1/A2/A4/A6 (shorter budget)",
+               "A1": "H5a: parameter-space loss instead of Chamfer", "A2": "the residual term of the training loss",
+               "A4": "the encoder: DeepSets instead of Set Transformer", "A6": "the R^D-embedding augmentation"}
+SWEEP = REPO_ROOT / "scripts" / "sweep.sh"
+
+
+def planned_runs(sweep: Path = SWEEP) -> list[dict]:
+    """main_s0 plus every run of scripts/sweep.sh. The loops of the script are parsed, so the run matrix cannot drift
+    from the commands that actually run (run names follow the script's --run-name / config run_name; `sets` are the
+    script's --set KEY=VALUE overrides, spelled as in the script)."""
+    text = sweep.read_text(encoding="utf-8")
+    loops = dict(re.findall(r"for (\w+) in ([^;]+); do", text))
+    subset = re.search(r"eval\.method_subset_per_cell=(\d+)", text).group(1)
+    short = f"method only, {subset} test clouds per family x N x noise cell"
+    run = lambda name, config, stage, purpose, ev=short, seed=0, sets=(), inference_only=False: dict(
+        run=name, config=config, stage=stage, purpose=purpose, eval=ev, seed=seed, sets=list(sets), inference_only=inference_only)
+    runs = [run("main_s0", "main.yaml", "2: first model", RUN_PURPOSE["main"],
+                "full synthetic test set, baselines B1-B3, A3/A5, real activations and controls")]
+    runs += [run(f"{a}_s0", f"ablation_{a}.yaml", "3: trained ablations", RUN_PURPOSE[a.split("_")[0]]) for a in loops["a"].split()]
+    runs += [run(f"main_s{s}", "main.yaml", "4: sensitivity", "seed variance", seed=int(s)) for s in loops["s"].split()]
+    runs += [run(f"H_lr{lr}_s0", "ablation_A0_reference.yaml", "4: sensitivity", f"learning rate {lr} (compared with A0)",
+                 sets=[f"train.lr={lr}"]) for lr in loops["lr"].split()]
+    for hp in loops["hp"].split():                              # inference hyperparameters on main_s0's weights, no training
+        key, val = hp.split("=")
+        name = key.split(".", 1)[1]
+        runs.append(run(f"H_{name}{val}_main_s0", "main.yaml", "4: sensitivity", f"inference setting {name} = {val}",
+                        short + ", main_s0 weights", sets=[hp], inference_only=True))
+    return runs
+
+
+def run_matrix(results_root: Path) -> str:
+    """Every completed and planned run with its exact configuration (read from configs/*.yaml + overrides) and status."""
+    from neurogeom.config import load_config, parse_overrides
+    rows = ["| Run | Stage | What it tests | Config + overrides | Encoder | Training objective | Data | Seed | Steps | Time cap (min) | Evaluation | Status |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in planned_runs():
+        cfg = load_config(r["config"], {**parse_overrides(r["sets"]), "seed": r["seed"]})
+        enc, obj, data = RUN_DESC.get(cfg["config_name"].replace("ablation_", "").split("_")[0], ("?", "?", "?"))
+        inf = r["inference_only"]
+        done = (results_root / r["run"] / ("synth/per_sample.csv" if inf else "train/summary.json")).exists()
+        over = ", ".join(f"`{o}`" for o in r["sets"])
+        steps, cap = ("-", "-") if inf else (f"{cfg['train']['steps']:,}", f"{cfg['train']['max_minutes']}")
+        rows.append(f"| `{r['run']}` | {r['stage']} | {r['purpose']} | `{r['config']}`{' + ' + over if over else ''} | {enc} | {obj} | "
+                    f"{data} | {cfg['seed']} | {steps} | {cap} | {r['eval']} | {'done' if done else 'postponed'} |")
+    return "\n".join(rows)
+
+
+EXAMPLE_REAL = "R5b_llama_months"   # the classic circle of Engels et al. (months), the first example in the README's motivation
+
+
+def _rounded(params: dict) -> str:
+    """Canonical parameters as indented JSON with 3 decimals; the 3x3 frame 'axes' is dropped when its rows are already
+    given as named axes, and the refinement objective is internal."""
+    drop = {"objective_normalised"} | ({"axes"} if "axis" in params else set())
+    r = lambda v: round(v, 3) if isinstance(v, float) else [r(x) for x in v] if isinstance(v, list) else {k: r(x) for k, x in v.items()} if isinstance(v, dict) else v
+    return "{\n" + ",\n".join(f'  "{k}": {json.dumps(r(v))}' for k, v in params.items() if k not in drop) + "\n}"   # one key per line
+
+
+def helix_turns(curve) -> float:
+    """Number of turns of an evenly sampled helix, measured from its ordered samples alone (no parameters needed).
+    The unit tangent of a helix, (-R sin s, R cos s, c) / sqrt(R^2 + c^2) in its own frame, has a constant component
+    along the axis, so the axis is the eigenvector of the tangents' covariance with the smallest eigenvalue. The turns
+    are the unwrapped angle of the curve around that axis, divided by 2 pi."""
+    c = np.asarray(curve, dtype=float)
+    axis = np.linalg.eigh(np.cov(np.diff(c, axis=0).T))[1][:, 0]          # eigh sorts eigenvalues ascending
+    plane = np.linalg.svd(np.eye(3) - np.outer(axis, axis))[0][:, :2]     # orthonormal basis of the plane normal to the axis
+    p = (c - c.mean(0)) @ plane
+    ang = np.unwrap(np.arctan2(p[:, 1], p[:, 0]))
+    return float(abs(ang[-1] - ang[0]) / (2 * np.pi))
+
+
+def _chamfer_np(a, b) -> float:
+    """The evaluation's Chamfer distance (geometry/chamfer.py) between two evenly sampled shapes, equal weights."""
+    import torch
+    from neurogeom.geometry.chamfer import chamfer
+    p, q = (torch.as_tensor(np.asarray(x), dtype=torch.float32).unsqueeze(0) for x in (a, b))
+    return float(chamfer(p, torch.ones(p.shape[:2]), q, torch.ones(q.shape[:2]))[0])
+
+
+def example_io(res: Path, cfg: dict) -> str:
+    """Concrete input -> output pairs read from results: one synthetic cloud with a known family (gallery.json),
+    compared with its ground-truth shape, and one real activation cloud (real_results.json), each with the fitter's
+    family, probability and canonical parameters."""
+    out = []
+    g, rr = res / "gallery.json", res / "real" / "real_results.json"
+    if g.exists():
+        rec = next(x for x in json.load(open(g)) if x["expected_fine"] == ["helix"])
+        (nlo, nhi), (slo, shi) = cfg["eval"]["n_bins"][2], cfg["eval"]["noise_bins"][1]
+        b1 = rec.get("b1_family", "-")
+        out += [f"**Synthetic cloud (ground truth known).** Input: the first `helix` test cloud of the gallery cell (N in {nlo}-{nhi}, relative "
+                f"noise {slo}-{shi}): {rec['N']} points in 3D. Output: **{rec['family']}** with probability {rec['params']['probability']:.2f} "
+                f"(true family: helix; the classical baseline B1 says {b1}). Canonical parameters in PCA coordinates (RMS radius 1):",
+                "", "```json", _rounded(rec["params"]), "```", ""]
+        if "gt_shape" in rec:   # gallery.json written since 2026-12-08 stores the ground truth, the B1 fit and the A3 fit
+            # (short name, label, family, dense shape, canonical parameters or None)
+            systems = [("method", "method", rec["family"], rec["shape"], rec["params"])]
+            if "a3_shape" in rec:
+                systems.append(("A3", f"no-refinement ablation A3 ({rec['a3_family']})", rec["a3_family"], rec["a3_shape"], rec["a3_params"]))
+            systems.append(("B1", f"B1 ({b1})", b1, rec["b1_shape"], None))
+            cmp = ("Against the ground truth (Chamfer distance to the true shape, from the stored dense samples): "
+                   + ", ".join(f"{label} {_chamfer_np(shape, rec['gt_shape']):.3f}" for _, label, _, shape, _ in systems) + ".")
+            helices = [f"{short} {p['turns']:.1f}" for short, _, fam, _, p in systems if fam == "helix" and p]
+            if helices:
+                cmp += (" Helix turns: " + ", ".join(helices) + f", true curve {helix_turns(rec['gt_shape']):.1f} "
+                        "(counted from its stored samples by `helix_turns` in `report/numbers.py`).")
+            out += [cmp, ""]
+    if rr.exists():
+        r = next((x for x in json.load(open(rr)) if x["id"] == EXAMPLE_REAL), None)
+        if r:
+            m, st = r["meta"], r.get("stability", {})
+            maj = st.get("fine_majority", "-")
+            helix = {True: "accepted", False: "rejected", None: "not run"}[r.get("helix_claim_supported")]
+            out += [f"**Real activations.** Input: `{r['id']}`, {m.get('model')} layer {m.get('layer')}, {m.get('source', '')}; prompts like "
+                    f"\"{m.get('template', '')}\" ({r['N']} prompts x {r['D']} dims; the top-3 PCs hold {100 * r['top3_explained']:.0f}% of the "
+                    f"variance). Literature: **{' / '.join(m.get('expected_fine') or ['-'])}** ({m.get('expected_coarse')}). Output: "
+                    f"**{r['family']}** with probability {r['probs'][r['family']]:.2f}; subsample majority {maj} "
+                    f"({100 * st.get('fine_freq', {}).get(maj, float('nan')):.0f}% of {st.get('reps', '-')} refits); preregistered helix rule: {helix}. "
+                    f"Canonical parameters:", "", "```json", _rounded(r["params"]), "```"]
+    return "\n".join(out)
 
 
 def models_table(results_root: Path) -> str:
@@ -485,6 +609,8 @@ def build_all(cfg: dict, ablation_runs: dict | None = None) -> dict:
         results = json.load(open(rr))
         tables["real_table"] = real_table(results)
     tables["models_table"] = models_table(res.parent)
+    tables["run_matrix"] = run_matrix(res.parent)
+    tables["example_io"] = example_io(res, cfg)
     if "systems_unambiguous_subset" in analysis:
         tables["unambiguous_table"] = systems_table(analysis["systems_unambiguous_subset"], order)
     for name, t in tables.items():
@@ -512,5 +638,8 @@ def build_all(cfg: dict, ablation_runs: dict | None = None) -> dict:
         figures.fig_real(rr, res / "real" / "viz", ids, "fig_real.png")
         ctrl = [r["id"] for r in results if r["id"].startswith(("C1_gp_0", "C1_walk_0", "C3_"))]
         figures.fig_real(rr, res / "real" / "viz", ctrl, "fig_controls.png")
+    # README overview images (they embed the figures above) and rotating 3D animations
+    overview.build_overview(cfg, analysis, results if rr.exists() else None, res / "real" / "viz")
+    animation.build_animations(res)
     log.info("report built: %s", list(tables))
     return analysis

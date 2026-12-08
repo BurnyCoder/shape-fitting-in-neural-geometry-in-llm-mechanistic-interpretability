@@ -23,6 +23,7 @@ from neurogeom.data.testsets import build_test_set  # noqa: E402
 from neurogeom.infer.predict import describe_fit, fit_batch  # noqa: E402
 from neurogeom.logging_utils import get_logger  # noqa: E402
 from neurogeom.report.figures import INK, PALETTE, fig_dir  # noqa: E402
+from neurogeom.seeding import make_generator, stream_seed  # noqa: E402
 from neurogeom.shapes.registry import FAMILIES, NAMES  # noqa: E402
 
 log = get_logger(__name__)
@@ -41,8 +42,12 @@ def build_gallery(model, cfg: dict, temperature: float, device, out_json: Path) 
     idx = [int(torch.nonzero(cell["family"] == fi)[0]) for fi in range(len(FAMILIES))]
     b = {k: (v[idx].to(device) if torch.is_tensor(v) else v) for k, v in cell.items()}
     fits = fit_batch(model, b["x"], b["mask"], cfg["infer"], temperature)
+    no_ref = fit_batch(model, b["x"], b["mask"], dict(cfg["infer"], refine=False), temperature)   # ablation A3, as in synth_eval
+    # B1's k-means initialisations and random rotations draw from a seeded generator, as in synth_eval, so the
+    # gallery's classical fits are the same on every run (with gen=None they came from the unseeded global RNG)
+    gen = make_generator(stream_seed(cfg["seed"], "test", salt="gallery"), device)
     with torch.enable_grad():
-        cands, sel = fit_classical(b["x"], b["mask"], cfg["eval"]["classical_steps"], cfg["infer"]["refine_back_weight"],
+        cands, sel = fit_classical(b["x"], b["mask"], cfg["eval"]["classical_steps"], cfg["infer"]["refine_back_weight"], gen,
                                    restarts=cfg["eval"]["classical_restarts"])
     recs = []
     fig = plt.figure(figsize=(16, 9))
@@ -59,7 +64,13 @@ def build_gallery(model, cfg: dict, temperature: float, device, out_json: Path) 
                      "majority": None, "expected_coarse": FAMILIES[fi_true].coarse, "expected_fine": [NAMES[fi_true]],
                      "source": f"synthetic test sample (true family: {NAMES[fi_true]}); classical B1 picked {NAMES[c['fi']]}",
                      "flags": "", "cyclic": False, "points": pts.round(5).tolist(), "labels": [str(k) for k in range(int(m.sum()))],
-                     "shape": meth.round(5).tolist()})
+                     "shape": meth.round(5).tolist(),
+                     # ground truth, the classical fit and the no-refinement ablation A3, so the README figures and
+                     # animation (report/animation.py) and the example block (report/numbers.py) need no model;
+                     # the site reads only "shape"
+                     "gt_shape": gt.round(5).tolist(), "b1_family": NAMES[c["fi"]], "b1_shape": clas.round(5).tolist(),
+                     "a3_family": NAMES[no_ref[i].family], "a3_params": describe_fit(no_ref[i]),
+                     "a3_shape": _dense_np(no_ref[i].family, no_ref[i].raw).round(5).tolist()})
         ax = fig.add_subplot(3, 5, i + 1, projection="3d")
         ax.scatter(*pts.T, s=4, color=INK, alpha=0.5, depthshade=False)
         ax.scatter(*gt.T, s=0.6, color=PALETTE[2], alpha=0.35)

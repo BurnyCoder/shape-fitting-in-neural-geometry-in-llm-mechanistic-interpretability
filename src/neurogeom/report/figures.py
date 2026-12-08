@@ -180,6 +180,11 @@ def fig_training(curve_path: Path, name: str = "fig_training.png") -> Path:
     return p
 
 
+def is_cyclic(dataset_id: str) -> bool:
+    """Datasets whose concept value is cyclic (weekdays, months, residues mod p, hues): coloured with a cyclic colormap."""
+    return any(s in dataset_id for s in ("weekday", "months", "days", "grokking", "colors"))
+
+
 def _scatter3d(ax, pts, labels, shape, title, cyclic: bool):
     pts, shape = np.asarray(pts), np.asarray(shape)
     try:
@@ -207,10 +212,9 @@ def fig_real(results_path: Path, viz_dir: Path, ids: list[str], name: str = "fig
         v = json.load(open(viz_dir / f"{did}.json"))
         r = res[did]
         ax = fig.add_subplot(rows, cols, k + 1, projection="3d")
-        cyc = any(s in did for s in ("weekday", "months", "days", "grokking", "colors"))
         stab = r.get("stability", {}).get("fine_majority", "-")
         _scatter3d(ax, v["points"], v["labels"], v["shape"], f"{did}\nfit: {r['family']} (p={r['probs'][r['family']]:.2f}); "
-                   f"subsample majority: {stab}", cyc)
+                   f"subsample majority: {stab}", is_cyclic(did))
     fig.text(0.01, 0.005, "Points: top-3 PCA of activations, coloured by concept value. Red: fitted shape (crosses: point-set vertices).",
              fontsize=8, color=INK2)
     fig.tight_layout()
