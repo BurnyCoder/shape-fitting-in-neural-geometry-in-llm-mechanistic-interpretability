@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from neurogeom.config import REPO_ROOT, load_config  # noqa: E402
+from neurogeom.config import REPO_ROOT, load_config, parse_overrides  # noqa: E402
 from neurogeom.logging_utils import get_logger, setup_logging  # noqa: E402
 
 log = get_logger("run")
@@ -149,15 +149,7 @@ def main(argv=None):
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="override a config value, e.g. --set eval.baselines=false (YAML-parsed value)")
     args = ap.parse_args(argv)
-    overrides = {}
-    import yaml
-    for kv in args.set:
-        key, val = kv.split("=", 1)
-        node = overrides
-        *parents, leaf = key.split(".")
-        for k in parents:
-            node = node.setdefault(k, {})
-        node[leaf] = yaml.safe_load(val)
+    overrides = parse_overrides(args.set)
     if args.seed is not None:
         overrides["seed"] = args.seed
     if args.run_name:

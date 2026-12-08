@@ -65,3 +65,25 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         "reports": str(REPO_ROOT / "reports"),
     }
     return cfg
+
+
+def parse_overrides(pairs: list[str]) -> dict:
+    """run.py `--set KEY=VALUE` pairs -> nested override dict ("train.lr=1e-4" -> {"train": {"lr": 0.0001}}).
+    Values are YAML-parsed. PyYAML implements YAML 1.1, whose float pattern needs a dot, so "1e-4" would stay a string
+    and crash the optimiser; strings that parse as numbers are therefore converted to float (scripts/sweep.sh passes
+    train.lr=1e-4 and train.lr=1e-3). YAML 1.1 float regex: https://yaml.org/type/float.html"""
+    out: dict = {}
+    for kv in pairs:
+        key, val = kv.split("=", 1)
+        v = yaml.safe_load(val)
+        if isinstance(v, str):
+            try:
+                v = float(v)
+            except ValueError:
+                pass
+        node = out
+        *parents, leaf = key.split(".")
+        for k in parents:
+            node = node.setdefault(k, {})
+        node[leaf] = v
+    return out
