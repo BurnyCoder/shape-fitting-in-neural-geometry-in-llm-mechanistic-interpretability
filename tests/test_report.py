@@ -138,6 +138,43 @@ def test_example_io_reads_family_probability_and_parameters(tmp_path):
     assert "One month from January is" in out and "Literature: **arc**" in out and "helix rule: accepted" in out
 
 
+def test_helix_turns_are_measured_from_samples_alone():
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+    from neurogeom.report.numbers import helix_turns
+    s = np.linspace(0, 2 * np.pi * 2.9, 256)                                   # 2.9 turns, evenly sampled
+    curve = np.stack([0.7 * np.cos(s), 0.7 * np.sin(s), 0.15 * s], 1) @ Rotation.from_euler("xyz", [0.4, -1.1, 0.7]).as_matrix().T
+    assert abs(helix_turns(curve + [0.3, -0.2, 0.1]) - 2.9) < 0.05             # any axis direction and offset
+
+
+def test_example_io_compares_the_synthetic_fit_with_the_ground_truth(tmp_path):
+    import json
+    import numpy as np
+    from neurogeom.config import load_config
+    from neurogeom.report.numbers import example_io
+    s = np.linspace(0, 2 * np.pi * 3, 200)
+    gt = np.stack([np.cos(s), np.sin(s), 0.1 * s], 1)
+    params = {"family": "helix", "turns": 3.0, "probability": 0.9}
+    json.dump([{"expected_fine": ["helix"], "N": 50, "family": "helix", "params": params, "b1_family": "cone",
+                "gt_shape": gt.tolist(), "shape": gt.tolist(), "b1_shape": (gt + [0.5, 0, 0]).tolist(),
+                "a3_family": "helix", "a3_params": {**params, "turns": 5.0}, "a3_shape": gt.tolist()}], open(tmp_path / "gallery.json", "w"))
+    out = example_io(tmp_path, load_config("main.yaml"))
+    assert "method 0.000" in out and "A3 (helix) 0.000" in out and "B1 (cone) 0." in out   # Chamfer to the ground truth
+    assert "method 3.0, A3 5.0, true curve 3.0" in out                                     # helix turns
+
+
+def test_ablation_gallery_is_skipped_without_a3_fits_and_drawn_with_them(tmp_path, monkeypatch):
+    import json
+    from neurogeom.report import animation
+    monkeypatch.setattr(animation, "fig_dir", lambda: tmp_path)
+    rec = {"expected_fine": ["line"], "family": "line", "points": [[0, 0, 0], [1, 1, 1]], "gt_shape": [[0, 0, 0], [1, 1, 1]],
+           "shape": [[0, 0, 0], [1, 1, 1]]}
+    json.dump([rec], open(tmp_path / "g.json", "w"))
+    assert animation.fig_gallery_ablation(tmp_path / "g.json") is None            # old gallery.json: no A3 layer
+    json.dump([{**rec, "a3_family": "arc", "a3_shape": [[0, 0, 0], [1, 0, 1]]}], open(tmp_path / "g.json", "w"))
+    assert animation.fig_gallery_ablation(tmp_path / "g.json").exists()
+
+
 def test_rotating_gif_has_one_frame_per_step(tmp_path):
     from PIL import Image
     from neurogeom.report.animation import rotating_grid_gif

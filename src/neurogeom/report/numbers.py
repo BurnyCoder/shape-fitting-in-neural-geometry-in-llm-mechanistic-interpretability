@@ -17,6 +17,8 @@ import re
 import textwrap
 from pathlib import Path
 
+import numpy as np
+
 from neurogeom.config import REPO_ROOT
 from neurogeom.eval.analysis import run_analysis
 from neurogeom.logging_utils import get_logger
@@ -164,9 +166,31 @@ def _rounded(params: dict) -> str:
     return "{\n" + ",\n".join(f'  "{k}": {json.dumps(r(v))}' for k, v in params.items() if k not in drop) + "\n}"   # one key per line
 
 
+def helix_turns(curve) -> float:
+    """Number of turns of an evenly sampled helix, measured from its ordered samples alone (no parameters needed).
+    The unit tangent of a helix, (-R sin s, R cos s, c) / sqrt(R^2 + c^2) in its own frame, has a constant component
+    along the axis, so the axis is the eigenvector of the tangents' covariance with the smallest eigenvalue. The turns
+    are the unwrapped angle of the curve around that axis, divided by 2 pi."""
+    c = np.asarray(curve, dtype=float)
+    axis = np.linalg.eigh(np.cov(np.diff(c, axis=0).T))[1][:, 0]          # eigh sorts eigenvalues ascending
+    plane = np.linalg.svd(np.eye(3) - np.outer(axis, axis))[0][:, :2]     # orthonormal basis of the plane normal to the axis
+    p = (c - c.mean(0)) @ plane
+    ang = np.unwrap(np.arctan2(p[:, 1], p[:, 0]))
+    return float(abs(ang[-1] - ang[0]) / (2 * np.pi))
+
+
+def _chamfer_np(a, b) -> float:
+    """The evaluation's Chamfer distance (geometry/chamfer.py) between two evenly sampled shapes, equal weights."""
+    import torch
+    from neurogeom.geometry.chamfer import chamfer
+    p, q = (torch.as_tensor(np.asarray(x), dtype=torch.float32).unsqueeze(0) for x in (a, b))
+    return float(chamfer(p, torch.ones(p.shape[:2]), q, torch.ones(q.shape[:2]))[0])
+
+
 def example_io(res: Path, cfg: dict) -> str:
-    """Concrete input -> output pairs read from results: one synthetic cloud with a known family (gallery.json) and one
-    real activation cloud (real_results.json), each with the fitter's family, probability and canonical parameters."""
+    """Concrete input -> output pairs read from results: one synthetic cloud with a known family (gallery.json),
+    compared with its ground-truth shape, and one real activation cloud (real_results.json), each with the fitter's
+    family, probability and canonical parameters."""
     out = []
     g, rr = res / "gallery.json", res / "real" / "real_results.json"
     if g.exists():
@@ -177,6 +201,19 @@ def example_io(res: Path, cfg: dict) -> str:
                 f"noise {slo}-{shi}): {rec['N']} points in 3D. Output: **{rec['family']}** with probability {rec['params']['probability']:.2f} "
                 f"(true family: helix; the classical baseline B1 says {b1}). Canonical parameters in PCA coordinates (RMS radius 1):",
                 "", "```json", _rounded(rec["params"]), "```", ""]
+        if "gt_shape" in rec:   # gallery.json written since 2026-12-08 stores the ground truth, the B1 fit and the A3 fit
+            # (short name, label, family, dense shape, canonical parameters or None)
+            systems = [("method", "method", rec["family"], rec["shape"], rec["params"])]
+            if "a3_shape" in rec:
+                systems.append(("A3", f"no-refinement ablation A3 ({rec['a3_family']})", rec["a3_family"], rec["a3_shape"], rec["a3_params"]))
+            systems.append(("B1", f"B1 ({b1})", b1, rec["b1_shape"], None))
+            cmp = ("Against the ground truth (Chamfer distance to the true shape, from the stored dense samples): "
+                   + ", ".join(f"{label} {_chamfer_np(shape, rec['gt_shape']):.3f}" for _, label, _, shape, _ in systems) + ".")
+            helices = [f"{short} {p['turns']:.1f}" for short, _, fam, _, p in systems if fam == "helix" and p]
+            if helices:
+                cmp += (" Helix turns: " + ", ".join(helices) + f", true curve {helix_turns(rec['gt_shape']):.1f} "
+                        "(counted from its stored samples by `helix_turns` in `report/numbers.py`).")
+            out += [cmp, ""]
     if rr.exists():
         r = next((x for x in json.load(open(rr)) if x["id"] == EXAMPLE_REAL), None)
         if r:
