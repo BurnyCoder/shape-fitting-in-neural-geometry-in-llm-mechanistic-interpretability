@@ -59,7 +59,10 @@ def build_gallery(model, cfg: dict, temperature: float, device, out_json: Path) 
                      "majority": None, "expected_coarse": FAMILIES[fi_true].coarse, "expected_fine": [NAMES[fi_true]],
                      "source": f"synthetic test sample (true family: {NAMES[fi_true]}); classical B1 picked {NAMES[c['fi']]}",
                      "flags": "", "cyclic": False, "points": pts.round(5).tolist(), "labels": [str(k) for k in range(int(m.sum()))],
-                     "shape": meth.round(5).tolist()})
+                     "shape": meth.round(5).tolist(),
+                     # ground truth and the classical fit, so the README animation (report/animation.py) can draw all
+                     # four layers of the static gallery without re-running the model; the site reads only "shape"
+                     "gt_shape": gt.round(5).tolist(), "b1_family": NAMES[c["fi"]], "b1_shape": clas.round(5).tolist()})
         ax = fig.add_subplot(3, 5, i + 1, projection="3d")
         ax.scatter(*pts.T, s=4, color=INK, alpha=0.5, depthshade=False)
         ax.scatter(*gt.T, s=0.6, color=PALETTE[2], alpha=0.35)
