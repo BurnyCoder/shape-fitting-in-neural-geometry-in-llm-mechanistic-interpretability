@@ -29,6 +29,7 @@ from neurogeom.infer.predict import describe_fit, fit_batch
 from neurogeom.logging_utils import get_logger
 from neurogeom.realdata.common import is_prereg, load_cloud, real_dir
 from neurogeom.realdata.controls import matched_gaussian
+from neurogeom.seeding import make_generator, stream_seed
 from neurogeom.shapes.registry import COARSE, COARSE_NAMES, FAMILIES, INDEX, NAMES
 
 log = get_logger(__name__)
@@ -65,8 +66,11 @@ def heldout_residuals(model, y: np.ndarray, cfg: dict, temperature: float, devic
     x, m = _pad_batch([y[tr] for tr, _ in splits], device)
     fits = fit_batch(model, x, m, cfg["infer"], temperature)
     forced = fit_batch(model, x, m, cfg["infer"], temperature, families=[INDEX["helix"], INDEX["ringing"]])
+    # B1's k-means initialisations and random rotations draw from a seeded generator, as in synth_eval and the gallery
+    # (before 2026-12-08 they came from the unseeded global RNG, so this column was not exactly reproducible)
+    gen = make_generator(stream_seed(seed, "test", salt="heldout_b1"), device)
     with torch.enable_grad():
-        cands, sel = fit_classical(x, m, cfg["eval"]["classical_steps"], cfg["infer"]["refine_back_weight"],
+        cands, sel = fit_classical(x, m, cfg["eval"]["classical_steps"], cfg["infer"]["refine_back_weight"], gen,
                                    restarts=cfg["eval"]["classical_restarts"])
     for k, (_, te) in enumerate(splits):
         res["method"].append(_heldout_dist(fits[k].family, fits[k].raw, y[te], device))
