@@ -499,7 +499,7 @@ uv run python run.py report site --config main.yaml --set report.reuse_analysis=
 Compile the paper. MiKTeX or TeX Live is needed; the commands run in `paper/`:
 
 ```bash
-cd paper && pdflatex main && bibtex main && pdflatex main && pdflatex main
+cd paper && pdflatex main && bibtex main && pdflatex main && pdflatex main && cp main.pdf ../reports/paper.pdf
 ```
 
 Upload the checkpoint, model card, results, run logs and paper to Hugging Face (`NEUROGEOM_HF_REPO` in `.env` sets the repo prefix):
@@ -540,7 +540,7 @@ Run it with `uv run python your_script.py` from the repository, so that the `neu
 - `scripts/`: `sweep.sh` for the postponed ablation and sensitivity runs, and `audit_checks.py` for the independent recomputation of the 2026-11-22 audit.
 - `tests/`: pytest suite covering geometry, every shape family, the generator, the model, the loss, inference, evaluation and reporting.
 - `results/`: raw results per run (`analysis.json`, per-cloud CSV, real-data JSON, gallery, training curve).
-- `reports/`: the preregistration, deviations, plan, planned runs, per-experiment reports, the summary and reviews.
+- `reports/`: the preregistration, deviations, plan, planned runs, per-experiment reports, the summary, reviews and a copy of the paper PDF (`paper.pdf`).
 - `docs/`: the catalog, the methodology, the generated figures, images and animations (`docs/figures/`), and the GitHub Pages explorer (`index.html`, `data/`).
 - `paper/`: the paper source and PDF.
 - Not tracked: `checkpoints/` (on Hugging Face), `data_cache/` (re-extracted by `extract-real`), `logs/`, `.env`.
