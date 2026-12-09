@@ -108,8 +108,11 @@ Other claims fixed during this review:
   - The PDF compiles to 22 pages without undefined references, citations or macros. The new pages were inspected.
   - The macro file was written from the stored results: `analysis.json`, the unchanged `real_results.json` and `gallery.json`. Every existing macro is unchanged; 8 were added.
 - **Explorer.** Synthetic examples now draw the ground truth, and, as hidden legend entries, the B1 and A3 fits. The header links the overview images and animations. Checked in a local preview: five traces on `synth_helix`, no console errors.
-- **Real-data seeding.** `eval/real_eval.py` now passes a seeded generator to `fit_classical`. A seeded re-run of `eval-real` was started; its results, and what changed, will be added here.
+- **Real-data seeding.** `eval/real_eval.py` now passes a seeded generator to `fit_classical`. A seeded re-run of `eval-real` was started.
+  - It stopped after 27 of the 44 datasets (the 20 C1 curve controls and the 7 C3 controls) when the machine restarted. `real_results.json`, which holds the held-out residuals, is written only at the end, so no seeded B1 value was saved.
+  - Compared with the stored results, from the run's log ([`logs/20261208_153950_main_s0_eval-real.log`](https://huggingface.co/BurnyCoder/neurogeom-shape-fitter-main-s0/blob/main/logs/20261208_153950_main_s0_eval-real.log), on Hugging Face): on all 27 datasets the family, p(fit) to two decimals and the subsample majority are the same.
+  - The run rewrote 17 of the 27 visualisation files. The input points are identical. For the three largest differences (C1 GP clouds fitted as helices of radius about 19), the number of turns differs by at most 0.03 and the mean point-to-shape distance by at most 0.005. That is floating-point noise in GPU refinement, not a different fit. The partial files were discarded and the committed ones kept.
 
 ## 7. Remaining issues (not fixed here)
 - Per-family parameter errors (beyond axis direction and scale) are not measured on the test set; see §5.
-- The seeded `eval-real` re-run has to finish; then the report, the paper and the site are regenerated from it.
+- The seeded `eval-real` re-run (GPU, about 2 h) is postponed. When it runs, the report, the paper and the site are regenerated from it, and the paper's limitation on unseeded real-data B1 residuals is updated.
